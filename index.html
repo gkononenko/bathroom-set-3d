@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bathroom Set 3D</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #0b0c10; color: #e8e8ec; font: 13px/1.4 system-ui, sans-serif; overflow: hidden; }
+  #stage { position: absolute; inset: 0; display: grid; place-items: center; }
+  #wrap { position: relative; }
+  canvas { display: block; }
+  #overlay { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; opacity: 0; }
+  #panel { position: absolute; top: 10px; left: 10px; background: #000a; padding: 8px 10px; border-radius: 6px; max-width: 260px; }
+  #panel button { font: inherit; margin: 2px 4px 2px 0; }
+  #panel table { border-collapse: collapse; margin-top: 6px; }
+  #panel td { padding: 0 8px 0 0; }
+  #panel td:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+  body.clean #panel { display: none; }
+</style>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.170.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.170.0/examples/jsm/"
+} }
+</script>
+</head>
+<body>
+<div id="stage"><div id="wrap"><canvas id="c"></canvas></div></div>
+<div id="panel">
+  <b>Bathroom set</b> &middot; drag to orbit, scroll to zoom<br>
+  <button id="reset">Frame camera</button><button id="ch">Characters</button>
+  <table id="tris"></table>
+</div>
+<pre id="dump" hidden></pre>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+import { buildSet, addLights, applyRefCamera, refTarget, REF_CAMERA, CHARACTER_SPOTS, NEWGUY_KIT_SIZE } from './scene.mjs';
+import { buildCharacters, faceCamera } from './characters3d.mjs';
+
+const q = new URLSearchParams(location.search);
+const view = q.get('view') || 'ref';            // ref | orbit
+if (q.get('ui') === '0') document.body.classList.add('clean');
+
+const W = REF_CAMERA.width, H = REF_CAMERA.height;
+const canvas = document.getElementById('c');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true });
+renderer.setClearColor('#0b0c10');
+const scene = new THREE.Scene();
+addLights(scene);
+const { group, triangles } = buildSet();
+scene.add(group);
+
+let chars = null;
+if (q.get('chars') !== '0') {
+  try {
+    const kit = await import('./kit/characters.mjs');
+    const spots = q.get('ng') === 'kit' ? { ...CHARACTER_SPOTS, newGuy: NEWGUY_KIT_SIZE } : CHARACTER_SPOTS;
+    chars = await buildCharacters(kit, spots);
+    scene.add(chars);
+  } catch (e) { console.warn('character kit not loaded:', e); }
+}
+
+const camera = new THREE.PerspectiveCamera();
+const controls = new OrbitControls(camera, canvas);
+controls.enableDamping = true;
+function frameCamera() {
+  applyRefCamera(camera);
+  controls.target.copy(refTarget());
+  controls.update();
+}
+function orbitCamera() {
+  applyRefCamera(camera);
+  camera.position.set(-2.3, 2.5, 4.6);
+  controls.target.set(0.9, 1.15, 0.5);
+  controls.update();
+}
+view === 'orbit' ? orbitCamera() : frameCamera();
+
+// Canvas: 9:16 like the frame, fitted to the window (or exact 804 x 1434 with ?size=ref).
+function fit() {
+  const exact = q.get('size') === 'ref';
+  const s = exact ? 1 : Math.min(innerWidth / W, innerHeight / H);
+  const w = Math.round(W * s), h = Math.round(H * s);
+  renderer.setPixelRatio(exact ? 1 : Math.min(devicePixelRatio, 2));
+  renderer.setSize(w, h);
+  document.getElementById('wrap').style.width = w + 'px';
+}
+addEventListener('resize', fit); fit();
+
+document.getElementById('reset').onclick = frameCamera;
+document.getElementById('ch').onclick = () => { if (chars) chars.visible = !chars.visible; };
+
+const rows = Object.entries(triangles).map(([k, v]) => `<tr><td>${k === 'total' ? '<b>total</b>' : k}</td><td>${v.toLocaleString()}</td></tr>`).join('');
+document.getElementById('tris').innerHTML = rows;
+document.getElementById('dump').textContent = JSON.stringify(triangles);
+
+renderer.setAnimationLoop(() => {
+  controls.update();
+  if (chars) faceCamera(chars, camera);
+  renderer.render(scene, camera);
+});
+document.body.dataset.ready = '1';
+</script>
+</body>
+</html>
